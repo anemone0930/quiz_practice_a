@@ -76,14 +76,14 @@
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 6px;
+    gap: 3px;
     background: #141520;
-    padding: 8px 12px;
+    padding: 4px 8px;
     border-radius: 6px;
     height: 100%;
-    min-width: 155px;
+    min-width: 205px;
   }
-  .q-counter { font-size: 18px; font-weight: bold; color: #60a5fa; }
+  .q-counter { font-size: 16px; font-weight: bold; color: #60a5fa; }
   .rule-inputs { font-size: 13px; display: flex; align-items: center; gap: 4px; }
   .rule-inputs input {
     width: 38px;
@@ -95,7 +95,7 @@
     background: #2d3047;
     color: white;
   }
-  #rule-mode {
+  #rule-mode, #rule-preset {
     width: 100%;
     padding: 4px;
     border-radius: 3px;
@@ -190,13 +190,19 @@
       <div class="q-counter">Next: Q<span id="q-num">1</span></div>
       <div class="rule-inputs">
         <input type="number" id="win-cond" value="7" min="1" onchange="updateUI()"> 〇
-        <input type="number" id="lose-cond" value="3" min="1" onchange="updateUI()"> ×
+        <input type="number" id="lose-cond" value="3" min="0" title="0で失格なし" onchange="updateUI()"> ×
       </div>
+      <select id="rule-preset" aria-label="ルールプリセット" onchange="changeRulePreset()">
+        <option value="custom">カスタム</option>
+        <option value="standard">7〇3×</option>
+        <option value="five-rest">5〇1休</option>
+        <option value="fifteen-rest">15〇1休、5〇ごとに5休</option>
+      </select>
       <select id="rule-mode" aria-label="早押しルール" onchange="changeRuleMode()">
         <option value="endless">エンドレスチャンス</option>
         <option value="single">シングルチャンス</option>
       </select>
-      <div style="font-size: 10px; color: #aaa;">早押し: P1[A] / P2[L]<br>〇×: P1[1/2] / P2[9/0]</div>
+      <div style="font-size: 10px; color: #aaa;">早押し A/L・〇× 1/2/9/0</div>
     </div>
 
     <div id="players-container">
@@ -305,7 +311,8 @@
   let state = {
     qNum: 1,
     activePlayer: null,
-    players: [{ o: 0, x: 0 }, { o: 0, x: 0 }]
+    pendingRestPlayers: [],
+    players: [{ o: 0, x: 0, rests: 0 }, { o: 0, x: 0, rests: 0 }]
   };
   let history = [];
   let future = [];
@@ -319,7 +326,8 @@
     const winCond = parseInt(document.getElementById('win-cond').value);
     const loseCond = parseInt(document.getElementById('lose-cond').value);
     const p = state.players[playerIndex];
-    if (p.o >= winCond || p.x >= loseCond) return;
+    if (p.o >= winCond || (loseCond > 0 && p.x >= loseCond)) return;
+    if (p.rests > 0 && !state.pendingRestPlayers.includes(playerIndex)) return;
 
     if (state.activePlayer === null) {
       state.activePlayer = playerIndex;
@@ -330,16 +338,56 @@
 
   function addScore(playerIndex, type) {
     const mode = document.getElementById('rule-mode').value;
+    const player = state.players[playerIndex];
+    if (player.rests > 0 && !state.pendingRestPlayers.includes(playerIndex)) return;
     saveHistory();
-    state.players[playerIndex][type]++;
+    player[type]++;
     state.activePlayer = null;
+    const preset = document.getElementById('rule-preset').value;
+    const wrongRest = preset === 'five-rest' || preset === 'fifteen-rest' ? 1 : 0;
+    if (type === 'x' && wrongRest > 0) addRest(playerIndex, wrongRest);
+    if (type === 'o' && preset === 'fifteen-rest' && player.o % 5 === 0) {
+      addRest(playerIndex, 5);
+    }
     if (type === 'o' || mode === 'single') advanceQuestion();
     updateUI();
   }
 
+  function addRest(playerIndex, count) {
+    state.players[playerIndex].rests += count;
+    if (!state.pendingRestPlayers.includes(playerIndex)) {
+      state.pendingRestPlayers.push(playerIndex);
+    }
+  }
+
   function advanceQuestion() {
+    state.players.forEach((player, idx) => {
+      if (player.rests > 0 && !state.pendingRestPlayers.includes(idx)) player.rests--;
+    });
+    state.pendingRestPlayers = [];
     state.qNum++;
     state.activePlayer = null;
+  }
+
+  function changeRulePreset() {
+    const preset = document.getElementById('rule-preset').value;
+    if (preset === 'standard') {
+      document.getElementById('win-cond').value = 7;
+      document.getElementById('lose-cond').value = 3;
+      document.getElementById('rule-mode').value = 'single';
+    } else if (preset === 'five-rest') {
+      document.getElementById('win-cond').value = 5;
+      document.getElementById('lose-cond').value = 0;
+      document.getElementById('rule-mode').value = 'endless';
+    } else if (preset === 'fifteen-rest') {
+      document.getElementById('win-cond').value = 15;
+      document.getElementById('lose-cond').value = 0;
+      document.getElementById('rule-mode').value = 'endless';
+    }
+    state.activePlayer = null;
+    state.pendingRestPlayers = [];
+    state.players.forEach((player) => (player.rests = 0));
+    updateUI();
   }
 
   function changeRuleMode() {
@@ -376,7 +424,8 @@
     state = {
       qNum: 1,
       activePlayer: null,
-      players: [{ o: 0, x: 0 }, { o: 0, x: 0 }]
+      pendingRestPlayers: [],
+      players: [{ o: 0, x: 0, rests: 0 }, { o: 0, x: 0, rests: 0 }]
     };
     updateUI();
   }
@@ -398,12 +447,16 @@
       if (p.o >= winCond) {
         card.classList.add('won');
         status.innerText = '🏆 勝ち抜け';
-      } else if (p.x >= loseCond) {
+      } else if (loseCond > 0 && p.x >= loseCond) {
         card.classList.add('lose');
         status.innerText = '💀 失格';
       } else if (state.activePlayer === idx) {
         card.classList.add('active');
         status.innerText = '⚡ 解答権';
+      } else if (p.rests > 0) {
+        status.innerText = state.pendingRestPlayers.includes(idx)
+          ? `💤 次問から休み ${p.rests}`
+          : `💤 休み ${p.rests}`;
       }
     });
   }
