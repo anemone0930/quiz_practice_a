@@ -249,7 +249,7 @@
         <button class="btn-control" onclick="restartVideo()">⏮ 最初</button>
       </div>
       <div class="control-row">
-        <button class="btn-through" onclick="throughQuestion()">スルー (次へ)</button>
+        <button class="btn-through" onclick="throughQuestion()">スルー (H / 次へ)</button>
         <button class="btn-undo" onclick="undo()">↩ Undo (B)</button>
         <button class="btn-undo" onclick="redo()">↪ Redo (N)</button>
         <button class="btn-reset" onclick="resetGame()">リセット</button>
@@ -482,6 +482,7 @@
     if (e.key === '0') addScore(1, 'x');
     if (e.key.toLowerCase() === 'b') undo();
     if (e.key.toLowerCase() === 'n') redo();
+    if (e.key.toLowerCase() === 'h') throughQuestion();
     if (e.code === 'Space') {
       e.preventDefault();
       toggleVideo();
