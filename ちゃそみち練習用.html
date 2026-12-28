@@ -195,7 +195,6 @@
       <select id="rule-mode" aria-label="早押しルール" onchange="changeRuleMode()">
         <option value="endless">エンドレスチャンス</option>
         <option value="single">シングルチャンス</option>
-        <option value="alternate">誤答で相手に交代</option>
       </select>
       <div style="font-size: 10px; color: #aaa;">早押し: P1[A] / P2[L]<br>〇×: P1[1/2] / P2[9/0]</div>
     </div>
@@ -306,7 +305,6 @@
   let state = {
     qNum: 1,
     activePlayer: null,
-    answeredPlayers: [],
     players: [{ o: 0, x: 0 }, { o: 0, x: 0 }]
   };
   let history = [];
@@ -322,8 +320,6 @@
     const loseCond = parseInt(document.getElementById('lose-cond').value);
     const p = state.players[playerIndex];
     if (p.o >= winCond || p.x >= loseCond) return;
-    const mode = document.getElementById('rule-mode').value;
-    if (mode === 'alternate' && state.answeredPlayers.includes(playerIndex)) return;
 
     if (state.activePlayer === null) {
       state.activePlayer = playerIndex;
@@ -334,28 +330,20 @@
 
   function addScore(playerIndex, type) {
     const mode = document.getElementById('rule-mode').value;
-    if (mode === 'alternate' && state.answeredPlayers.includes(playerIndex)) return;
     saveHistory();
     state.players[playerIndex][type]++;
     state.activePlayer = null;
-    if (type === 'o' || mode === 'single') {
-      advanceQuestion();
-    } else if (mode === 'alternate') {
-      state.answeredPlayers.push(playerIndex);
-      if (state.answeredPlayers.length >= 2) advanceQuestion();
-    }
+    if (type === 'o' || mode === 'single') advanceQuestion();
     updateUI();
   }
 
   function advanceQuestion() {
     state.qNum++;
     state.activePlayer = null;
-    state.answeredPlayers = [];
   }
 
   function changeRuleMode() {
     state.activePlayer = null;
-    state.answeredPlayers = [];
     updateUI();
   }
 
@@ -388,7 +376,6 @@
     state = {
       qNum: 1,
       activePlayer: null,
-      answeredPlayers: [],
       players: [{ o: 0, x: 0 }, { o: 0, x: 0 }]
     };
     updateUI();
