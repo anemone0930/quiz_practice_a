@@ -95,6 +95,15 @@
     background: #2d3047;
     color: white;
   }
+  #rule-mode {
+    width: 100%;
+    padding: 4px;
+    border-radius: 3px;
+    border: 1px solid #444;
+    background: #2d3047;
+    color: white;
+    font-size: 11px;
+  }
   #players-container {
     display: flex;
     gap: 15px;
@@ -183,7 +192,12 @@
         <input type="number" id="win-cond" value="7" min="1" onchange="updateUI()"> 〇
         <input type="number" id="lose-cond" value="3" min="1" onchange="updateUI()"> ×
       </div>
-      <div style="font-size: 11px; color: #aaa;">キー: P1[A] / P2[L]</div>
+      <select id="rule-mode" aria-label="早押しルール" onchange="changeRuleMode()">
+        <option value="endless">エンドレスチャンス</option>
+        <option value="single">シングルチャンス</option>
+        <option value="alternate">誤答で相手に交代</option>
+      </select>
+      <div style="font-size: 10px; color: #aaa;">早押し: P1[A] / P2[L]<br>〇×: P1[1/2] / P2[9/0]</div>
     </div>
 
     <div id="players-container">
@@ -197,8 +211,8 @@
         </div>
         <div class="action-buttons">
           <button class="btn-buzz" onclick="buzz(0)">早押し (A)</button>
-          <button class="btn-o" onclick="addScore(0, 'o')">〇</button>
-          <button class="btn-x" onclick="addScore(0, 'x')">×</button>
+          <button class="btn-o" onclick="addScore(0, 'o')">〇 (1)</button>
+          <button class="btn-x" onclick="addScore(0, 'x')">× (2)</button>
         </div>
       </div>
 
@@ -212,21 +226,21 @@
         </div>
         <div class="action-buttons">
           <button class="btn-buzz" onclick="buzz(1)">早押し (L)</button>
-          <button class="btn-o" onclick="addScore(1, 'o')">〇</button>
-          <button class="btn-x" onclick="addScore(1, 'x')">×</button>
+          <button class="btn-o" onclick="addScore(1, 'o')">〇 (9)</button>
+          <button class="btn-x" onclick="addScore(1, 'x')">× (0)</button>
         </div>
       </div>
     </div>
 
     <div id="right-panel">
       <div class="control-row">
-        <button class="btn-control" onclick="playVideo()">▶ 再生</button>
-        <button class="btn-control" onclick="pauseVideo()">⏸ 停止</button>
+        <button class="btn-control" onclick="toggleVideo()">▶/⏸ 再生・停止 (Space)</button>
         <button class="btn-control" onclick="restartVideo()">⏮ 最初</button>
       </div>
       <div class="control-row">
         <button class="btn-through" onclick="throughQuestion()">スルー (次へ)</button>
-        <button class="btn-undo" onclick="undo()">↩ 戻す</button>
+        <button class="btn-undo" onclick="undo()">↩ Undo (B)</button>
+        <button class="btn-undo" onclick="redo()">↪ Redo (N)</button>
         <button class="btn-reset" onclick="resetGame()">リセット</button>
       </div>
     </div>
@@ -279,6 +293,11 @@
     setStatus("一時停止中", "#fbbf24");
   }
 
+  function toggleVideo() {
+    if (isPlaying) pauseVideo();
+    else playVideo();
+  }
+
   function restartVideo() {
     sendCommand('seekTo', [0, true]);
     playVideo();
@@ -287,12 +306,15 @@
   let state = {
     qNum: 1,
     activePlayer: null,
+    answeredPlayers: [],
     players: [{ o: 0, x: 0 }, { o: 0, x: 0 }]
   };
   let history = [];
+  let future = [];
 
   function saveHistory() {
     history.push(JSON.parse(JSON.stringify(state)));
+    future = [];
   }
 
   function buzz(playerIndex) {
@@ -300,6 +322,8 @@
     const loseCond = parseInt(document.getElementById('lose-cond').value);
     const p = state.players[playerIndex];
     if (p.o >= winCond || p.x >= loseCond) return;
+    const mode = document.getElementById('rule-mode').value;
+    if (mode === 'alternate' && state.answeredPlayers.includes(playerIndex)) return;
 
     if (state.activePlayer === null) {
       state.activePlayer = playerIndex;
@@ -309,24 +333,51 @@
   }
 
   function addScore(playerIndex, type) {
+    const mode = document.getElementById('rule-mode').value;
+    if (mode === 'alternate' && state.answeredPlayers.includes(playerIndex)) return;
     saveHistory();
     state.players[playerIndex][type]++;
     state.activePlayer = null;
-    if (type === 'o') state.qNum++;
+    if (type === 'o' || mode === 'single') {
+      advanceQuestion();
+    } else if (mode === 'alternate') {
+      state.answeredPlayers.push(playerIndex);
+      if (state.answeredPlayers.length >= 2) advanceQuestion();
+    }
+    updateUI();
+  }
+
+  function advanceQuestion() {
+    state.qNum++;
+    state.activePlayer = null;
+    state.answeredPlayers = [];
+  }
+
+  function changeRuleMode() {
+    state.activePlayer = null;
+    state.answeredPlayers = [];
     updateUI();
   }
 
   function throughQuestion() {
     saveHistory();
-    state.qNum++;
-    state.activePlayer = null;
+    advanceQuestion();
     playVideo();
     updateUI();
   }
 
   function undo() {
     if (history.length > 0) {
+      future.push(JSON.parse(JSON.stringify(state)));
       state = history.pop();
+      updateUI();
+    }
+  }
+
+  function redo() {
+    if (future.length > 0) {
+      history.push(JSON.parse(JSON.stringify(state)));
+      state = future.pop();
       updateUI();
     }
   }
@@ -337,6 +388,7 @@
     state = {
       qNum: 1,
       activePlayer: null,
+      answeredPlayers: [],
       players: [{ o: 0, x: 0 }, { o: 0, x: 0 }]
     };
     updateUI();
@@ -370,13 +422,19 @@
   }
 
   document.addEventListener('keydown', (e) => {
-    if (document.activeElement.tagName === 'INPUT') return;
+    const activeTag = document.activeElement.tagName;
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(activeTag) || e.repeat) return;
     if (e.key.toLowerCase() === 'a') buzz(0);
     if (e.key.toLowerCase() === 'l') buzz(1);
+    if (e.key === '1') addScore(0, 'o');
+    if (e.key === '2') addScore(0, 'x');
+    if (e.key === '9') addScore(1, 'o');
+    if (e.key === '0') addScore(1, 'x');
+    if (e.key.toLowerCase() === 'b') undo();
+    if (e.key.toLowerCase() === 'n') redo();
     if (e.code === 'Space') {
       e.preventDefault();
-      if (isPlaying) pauseVideo();
-      else playVideo();
+      toggleVideo();
     }
   });
 </script>
